@@ -17,6 +17,7 @@ A high-performance, multithreaded, in-memory key-value database engine inspired 
   - *Active Expiration*: Background sweep thread runs every 500ms to reclaim memory from unqueried expired keys.
 - **High Concurrency**: Uses reader-writer concurrency control (`std::shared_mutex`) and lock-striping partitioning ([ADR 0001](docs/adr/0001-lock-striping-vs-global-mutex.md)) to enable parallel concurrent reads (`GET`, `TTL`) with minimal thread contention.
 - **Atomic Snapshot Persistence**: Employs length-prefixed serialization and atomic filesystem renames (`fs::rename`) to prevent data corruption during crash events.
+- **Append-Only File (AOF)**: Optional write-ahead log (`aof.hpp`/`aof.cpp`) with configurable `fsync` policies (`always`, `everysec`, `no`) that deterministically replays on startup for zero-loss crash recovery.
 - **Cross-Platform Networking**: Cross-platform socket abstraction supporting Windows Winsock2 (`Ws2_32`) and POSIX sockets (Linux/macOS) with RAII descriptor guards.
 
 ---
@@ -47,16 +48,18 @@ kv-store/
 │   ├── kv_protocol.hpp   # Command parsing and response generation
 │   ├── kv_server.hpp     # TCP socket listener and connection dispatcher
 │   ├── kv_store.hpp      # Thread-safe in-memory map, locking, and TTL
+│   ├── aof.hpp           # Append-Only File write-ahead logging and replay
 │   └── net_utils.hpp     # Cross-platform socket abstraction and RAII SocketGuard
 ├── src/
 │   ├── kv_protocol.cpp
 │   ├── kv_server.cpp
 │   ├── kv_store.cpp
+│   ├── aof.cpp
 │   ├── net_utils.cpp
 │   ├── main_server.cpp   # Standalone server CLI executable (kv_server)
 │   └── main_client.cpp   # Interactive and one-shot test client CLI (kv_client)
 ├── tests/
-│   └── test_kv_store.cpp # 6 unit, persistence, concurrency, and TCP tests
+│   └── test_kv_store.cpp # 7 unit, persistence, AOF replay, concurrency, and TCP tests
 ├── DESIGN.md             # Architectural design note
 └── README.md
 ```
@@ -182,7 +185,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Roadmap
 
+- [x] **AOF (Append-Only File)**: Write-ahead journal with configurable `fsync` policies (`always`, `everysec`, `no`) and deterministic crash-recovery replay.
 - [ ] **Event-Driven Reactor**: Integrate `epoll`/`IOCP` event loops for $100\text{k}+$ concurrent idle connections.
 - [ ] **Advanced Data Structures**: Support `LPUSH`/`RPOP` (Lists) and `HSET`/`HGET` (HashMaps).
-- [ ] **AOF (Append-Only File)**: Real-time write journal for zero-loss recovery.
 - [ ] **LRU Eviction**: Implement configurable cache eviction when hitting max memory limits.

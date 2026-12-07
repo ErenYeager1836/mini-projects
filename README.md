@@ -15,10 +15,10 @@ Each project explores a foundational pattern in modern distributed architecture,
 
 | # | Project | Stack | Domain | Key Capabilities | Design Note | Automated Tests | Folder |
 | :---: | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
-| **1** | **`url-shortener`** | FastAPI, SQLite (WAL Mode), Pydantic | Web Services & API Design | Base62 encoding (56.8B combinations), custom vanity aliases, TTL expiration, HTTP 307 temporary redirects, click telemetry tracking, and scheme whitelisting | [DESIGN.md](url-shortener/DESIGN.md) | **9/9 Pytest** | [`url-shortener/`](url-shortener/) |
-| **2** | **`kv-store`** | C++17, Winsock2 / POSIX Sockets, CMake | Database Internals & Networking | Redis-compatible TCP server supporting `SET`, `GET`, `DEL`, `EXPIRE`, `TTL`, `KEYS`, `SAVE`, `PING`, `QUIT`; reader-writer locking (`std::shared_mutex`), passive + active key expiration, length-prefixed snapshot persistence, and interactive CLI client | [DESIGN.md](kv-store/DESIGN.md) | **6/6 C++ Tests** | [`kv-store/`](kv-store/) |
-| **3** | **`rate-limiter`** | Python 3, Standard Library | Distributed Systems & Traffic Shaping | Token Bucket (burst-tolerant) and Sliding Window Log (rolling window) algorithms, sync and async `@rate_limit` function decorator with custom key resolution, high-concurrency benchmarks (>600k ops/sec) | [DESIGN.md](rate-limiter/DESIGN.md) | **9/9 Pytest** | [`rate-limiter/`](rate-limiter/) |
-| **4** | **`task-queue`** | Python 3, ThreadPool, Min-Heap, Queues | Asynchronous Job Processing & Resilience | In-process background worker thread pool, delayed/scheduled task execution, exponential backoff retries (`initial_delay * base ^ retry`), poison pill mitigation, and terminal status CLI dashboard | [DESIGN.md](task-queue/DESIGN.md) | **7/7 Pytest** | [`task-queue/`](task-queue/) |
+| **1** | **`url-shortener`** | FastAPI, SQLite (WAL Mode), Pydantic | Web Services & API Design | Base62 encoding (56.8B combinations), custom vanity aliases, TTL expiration, HTTP 307 temporary redirects, click telemetry tracking, 64-bit Snowflake ID generation, and scheme whitelisting | [DESIGN.md](url-shortener/DESIGN.md) | **13/13 Pytest** | [`url-shortener/`](url-shortener/) |
+| **2** | **`kv-store`** | C++17, Winsock2 / POSIX Sockets, CMake | Database Internals & Networking | Redis-compatible TCP server supporting `SET`, `GET`, `DEL`, `EXPIRE`, `TTL`, `KEYS`, `SAVE`, `PING`, `QUIT`; reader-writer locking (`std::shared_mutex`), passive + active key expiration, length-prefixed snapshot persistence, AOF write-ahead logging, and interactive CLI client | [DESIGN.md](kv-store/DESIGN.md) | **7/7 C++ Tests** | [`kv-store/`](kv-store/) |
+| **3** | **`rate-limiter`** | Python 3, Standard Library | Distributed Systems & Traffic Shaping | Token Bucket (burst-tolerant), Sliding Window Log (rolling window), and Sliding Window Counter algorithms, sync and async `@rate_limit` function decorator with custom key resolution, high-concurrency benchmarks (>600k ops/sec) | [DESIGN.md](rate-limiter/DESIGN.md) | **13/13 Pytest** | [`rate-limiter/`](rate-limiter/) |
+| **4** | **`task-queue`** | Python 3, ThreadPool, Min-Heap, Queues | Asynchronous Job Processing & Resilience | In-process background worker thread pool, delayed/scheduled task execution, exponential backoff retries (`initial_delay * base ^ retry`), poison pill mitigation, Dead Letter Queue with replay, and terminal status CLI dashboard | [DESIGN.md](task-queue/DESIGN.md) | **9/9 Pytest** | [`task-queue/`](task-queue/) |
 
 ---
 
@@ -34,9 +34,11 @@ mini-projects/
 │   │   ├── app.py             # Route handlers and FastAPI factory
 │   │   ├── database.py        # SQLite schema, WAL mode, queries
 │   │   ├── models.py          # Pydantic request/response schemas
-│   │   └── shortener.py       # Base62 generation
+│   │   ├── shortener.py       # Base62 generation
+│   │   └── snowflake.py       # 64-bit Snowflake ID generator
 │   ├── tests/
-│   │   └── test_shortener.py  # 9 unit & integration tests
+│   │   ├── test_shortener.py  # 9 unit & integration tests
+│   │   └── test_snowflake.py  # 4 unit & integration tests
 │   ├── DESIGN.md              # Architectural design note
 │   └── README.md
 ├── kv-store/                  # Project 2: Redis-compatible C++17 In-Memory Database
@@ -51,7 +53,7 @@ mini-projects/
 │   │   ├── main_client.cpp    # Standalone client CLI (kv_client)
 │   │   └── ...
 │   ├── tests/
-│   │   └── test_kv_store.cpp  # 6 unit, persistence, concurrency, and TCP tests
+│   │   └── test_kv_store.cpp  # 7 unit, persistence, AOF, concurrency, and TCP tests
 │   ├── DESIGN.md              # Database internals design note
 │   └── README.md
 ├── rate-limiter/              # Project 3: Token Bucket & Sliding Window Python Library
@@ -60,18 +62,22 @@ mini-projects/
 │   │   ├── benchmark.py       # Throughput and latency benchmarking CLI
 │   │   ├── decorator.py       # @rate_limit decorator for sync/async functions
 │   │   ├── sliding_window.py  # Sliding Window Log algorithm
+│   │   ├── sliding_counter.py # Sliding Window Counter algorithm
 │   │   └── token_bucket.py    # Token Bucket algorithm
 │   ├── tests/
-│   │   └── test_rate_limiter.py # 9 unit tests
+│   │   ├── test_rate_limiter.py  # 9 unit tests
+│   │   └── test_sliding_counter.py # 4 unit tests
 │   ├── DESIGN.md              # Mathematical comparisons and trade-offs
 │   └── README.md
 ├── task-queue/                # Project 4: In-Process Asynchronous Task Queue & Workers
 │   ├── task_queue/
 │   │   ├── cli.py             # Status table dashboard and interactive demo
 │   │   ├── job.py             # Job lifecycle states and telemetry models
-│   │   └── queue.py           # TaskQueue, delayed min-heap, and worker loops
+│   │   ├── queue.py           # TaskQueue, delayed min-heap, and worker loops
+│   │   └── dlq.py             # Dead Letter Queue quarantine and replay
 │   ├── tests/
-│   │   └── test_task_queue.py # 7 unit and integration tests
+│   │   ├── test_task_queue.py # 7 unit and integration tests
+│   │   └── test_dlq.py        # 2 unit tests
 │   ├── DESIGN.md              # Backoff mathematics and broker comparison
 │   └── README.md
 ├── pyproject.toml             # Root pytest configuration
@@ -83,13 +89,13 @@ mini-projects/
 
 ## Quickstart: Running All Automated Tests
 
-The monorepo contains **31 automated tests** across all 4 subprojects (6 C++ tests + 25 Python tests).
+The monorepo contains **42 automated tests** across all 4 subprojects (7 C++ tests + 35 Python tests).
 
-### 1. Run All 25 Python Tests (from monorepo root)
+### 1. Run All 35 Python Tests (from monorepo root)
 ```bash
 python -m pytest -v
 ```
-*Output: 25 passed in ~3.25s*
+*Output: 35 passed in ~3.75s*
 
 ### 2. Lint Python Codebase
 ```bash

@@ -17,6 +17,7 @@ A high-performance, production-ready URL shortener service featuring Base62 shor
 - **Accurate Click Telemetry**: Tracks click count, request timestamps (UTC), User-Agent, and Referer headers without client-side caching (`HTTP 307`).
 - **Input Validation & Security Guard**: Blocks dangerous schemes (`javascript:`, `file:`, `data:`) and enforces strict HTTP/HTTPS protocol validation via Pydantic.
 - **Concurrent SQLite Storage**: Built on SQLite with Write-Ahead Logging (`WAL`) mode enabled for concurrent reader performance.
+- **Distributed Key Generation (Snowflake)**: Optional 64-bit Twitter Snowflake ID generator (`use_snowflake: true`) with a custom epoch and worker-node partitioning, Base62-encoded, for collision-free short codes across multiple horizontally-scaled instances.
 
 ---
 
@@ -29,10 +30,12 @@ url-shortener/
 │   ├── app.py             # FastAPI application and route handlers
 │   ├── database.py        # SQLite database connection, WAL configuration, and SQL queries
 │   ├── models.py          # Pydantic validation schemas
-│   └── shortener.py       # Base62 cryptographically secure code generation
+│   ├── shortener.py       # Base62 cryptographically secure code generation
+│   └── snowflake.py       # 64-bit Snowflake ID generator with Base62 encoding
 ├── tests/
 │   ├── __init__.py
-│   └── test_shortener.py  # 9 comprehensive unit and integration tests
+│   ├── test_shortener.py  # 9 comprehensive unit and integration tests
+│   └── test_snowflake.py  # 4 unit and integration tests
 ├── DESIGN.md              # Architectural design note and trade-offs
 ├── pyproject.toml         # Packaging configuration and pytest setup
 └── README.md
@@ -106,7 +109,19 @@ curl -X POST http://127.0.0.1:8000/api/shorten \
 }
 ```
 
-### 3. Redirection
+### 3. Shorten with a Snowflake-Generated Code
+Pass `"use_snowflake": true` to generate the short code from a 64-bit Twitter
+Snowflake ID (Base62-encoded) instead of a random code. Snowflake IDs are
+monotonically increasing and partitioned by worker node, so multiple
+horizontally-scaled instances of this service can generate codes without a
+shared sequence or central allocator:
+```bash
+curl -X POST http://127.0.0.1:8000/api/shorten \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://www.github.com/ErenYeager1836", "use_snowflake": true}'
+```
+
+### 4. Redirection
 Accessing the short code performs an immediate `HTTP 307 Temporary Redirect`:
 ```bash
 curl -i http://127.0.0.1:8000/fastapi-docs
@@ -117,7 +132,7 @@ HTTP/1.1 307 Temporary Redirect
 location: https://fastapi.tiangolo.com
 ```
 
-### 4. Click Analytics
+### 5. Click Analytics
 ```bash
 curl http://127.0.0.1:8000/api/analytics/fastapi-docs
 ```
@@ -151,17 +166,21 @@ pytest url-shortener/tests -v
 
 Output:
 ```text
-url-shortener/tests/test_shortener.py::test_health_check PASSED          [ 11%]
-url-shortener/tests/test_shortener.py::test_shorten_url_auto_generated_code PASSED [ 22%]
-url-shortener/tests/test_shortener.py::test_shorten_url_with_custom_code PASSED [ 33%]
-url-shortener/tests/test_shortener.py::test_shorten_duplicate_custom_code_returns_409 PASSED [ 44%]
-url-shortener/tests/test_shortener.py::test_redirect_and_click_tracking PASSED [ 55%]
-url-shortener/tests/test_shortener.py::test_redirect_nonexistent_returns_404 PASSED [ 66%]
-url-shortener/tests/test_shortener.py::test_redirect_expired_url_returns_410 PASSED [ 77%]
-url-shortener/tests/test_shortener.py::test_input_validation_invalid_schemes PASSED [ 88%]
-url-shortener/tests/test_shortener.py::test_input_validation_invalid_custom_code PASSED [100%]
+url-shortener/tests/test_shortener.py::test_health_check PASSED          [  7%]
+url-shortener/tests/test_shortener.py::test_shorten_url_auto_generated_code PASSED [ 15%]
+url-shortener/tests/test_shortener.py::test_shorten_url_with_custom_code PASSED [ 23%]
+url-shortener/tests/test_shortener.py::test_shorten_duplicate_custom_code_returns_409 PASSED [ 30%]
+url-shortener/tests/test_shortener.py::test_redirect_and_click_tracking PASSED [ 38%]
+url-shortener/tests/test_shortener.py::test_redirect_nonexistent_returns_404 PASSED [ 46%]
+url-shortener/tests/test_shortener.py::test_redirect_expired_url_returns_410 PASSED [ 53%]
+url-shortener/tests/test_shortener.py::test_input_validation_invalid_schemes PASSED [ 61%]
+url-shortener/tests/test_shortener.py::test_input_validation_invalid_custom_code PASSED [ 69%]
+url-shortener/tests/test_snowflake.py::test_base62_encoding_decoding_roundtrip PASSED [ 76%]
+url-shortener/tests/test_snowflake.py::test_snowflake_strictly_increasing PASSED [ 84%]
+url-shortener/tests/test_snowflake.py::test_snowflake_multithreaded_uniqueness PASSED [ 92%]
+url-shortener/tests/test_snowflake.py::test_snowflake_api_integration PASSED [100%]
 
-======================== 9 passed in 0.79s =========================
+======================== 13 passed in 1.06s =========================
 ```
 
 ---
@@ -176,7 +195,7 @@ url-shortener/tests/test_shortener.py::test_input_validation_invalid_custom_code
 
 ## Roadmap
 
+- [x] **Distributed Key Generation**: 64-bit Twitter Snowflake ID generator (`use_snowflake: true`) with custom epoch and worker-node partitioning for horizontal multi-region clusters.
 - [ ] **Redis Caching Tier**: Cache active URL mappings in Redis for sub-millisecond retrieval.
 - [ ] **QR Code Generation**: Return Base64 or PNG QR codes for mobile users via `/api/qr/{code}`.
 - [ ] **GeoIP & Device Telemetry**: Parse User-Agent strings into browser/OS families and resolve client IPs to countries.
-- [ ] **Distributed Key Generation**: Implement a centralized key generator (Snowflake/K-Sortable) for horizontal multi-region clusters.

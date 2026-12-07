@@ -2,9 +2,9 @@
 
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](../LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-7%20Passed-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-9%20Passed-brightgreen.svg)](tests/)
 
-An in-process, thread-safe asynchronous background task execution engine with configurable worker pools, delayed job scheduling, exponential backoff retries, and a terminal status CLI dashboard.
+An in-process, thread-safe asynchronous background task execution engine with configurable worker pools, delayed job scheduling, exponential backoff retries, a Dead Letter Queue, and a terminal status CLI dashboard.
 
 ---
 
@@ -13,6 +13,7 @@ An in-process, thread-safe asynchronous background task execution engine with co
 - **In-Process Worker Pool**: Spawns managed daemon worker threads to execute background jobs without blocking the main event loop or application thread.
 - **Configurable Exponential Backoff**: Automatically catches unhandled exceptions, retrying with exponential delay (`initial_delay * backoff_base ^ attempt`) before marking jobs as `FAILED`.
 - **Scheduled & Delayed Execution**: Supports scheduling tasks for future execution using a priority min-heap.
+- **Dead Letter Queue (DLQ)**: Jobs that exhaust their retry budget are quarantined in a thread-safe `DeadLetterQueue` with full error/traceback inspection and one-call `replay()` back into the live queue.
 - **Dead-Letter Traceback Capture**: Records exact exception messages and full stack traces for post-mortem debugging.
 - **Terminal Status Dashboard**: ASCII CLI table visualizing real-time queue depth, active worker utilization, retry progression, and execution durations.
 - **Zero Dependencies**: Pure Python standard library (`threading`, `queue`, `heapq`, `dataclasses`).
@@ -27,10 +28,12 @@ task-queue/
 │   ├── __init__.py
 │   ├── cli.py            # Status table formatter and interactive demonstration CLI
 │   ├── job.py            # Job model, JobStatus enum, and QueueStats
-│   └── queue.py          # TaskQueue engine, scheduler loop, and worker threads
+│   ├── queue.py          # TaskQueue engine, scheduler loop, and worker threads
+│   └── dlq.py            # Dead Letter Queue quarantine, inspection, and replay
 ├── tests/
 │   ├── __init__.py
-│   └── test_task_queue.py # 7 unit and integration tests
+│   ├── test_task_queue.py # 7 unit and integration tests
+│   └── test_dlq.py        # 2 unit and integration tests
 ├── DESIGN.md             # Architecture, backoff mathematics, and broker comparisons
 ├── pyproject.toml        # Packaging configuration and pytest setup
 └── README.md
@@ -94,6 +97,20 @@ job = q.enqueue(
 q.enqueue(send_reminder_email, "user@example.com", delay_seconds=10.0)
 ```
 
+### 4. Dead Letter Queue: Inspection and Replay
+```python
+# A job that exhausts max_retries lands in the Dead Letter Queue, not just FAILED
+job = q.enqueue(flaky_call, max_retries=2)
+q.wait_for_completion()
+
+for entry in q.dlq.list_entries():
+    print(entry.id, entry.name, entry.reason, entry.traceback)
+
+# Replay a quarantined job back into the live queue (e.g. after fixing the
+# downstream dependency) with its retry count reset
+q.replay_dead_letter(job.id)
+```
+
 ---
 
 ## Status CLI Dashboard
@@ -131,15 +148,17 @@ pytest task-queue/tests -v
 
 *Output:*
 ```text
-task-queue/tests/test_task_queue.py::test_successful_job_execution PASSED [ 14%]
-task-queue/tests/test_task_queue.py::test_job_retry_eventual_success PASSED [ 28%]
-task-queue/tests/test_task_queue.py::test_job_retry_exhaustion_transitions_to_failed PASSED [ 42%]
-task-queue/tests/test_task_queue.py::test_multiple_workers_concurrency PASSED [ 57%]
-task-queue/tests/test_task_queue.py::test_delayed_job_execution PASSED   [ 71%]
-task-queue/tests/test_task_queue.py::test_queue_stats_reporting PASSED   [ 85%]
+task-queue/tests/test_dlq.py::test_dlq_quarantine_after_max_retries_exhausted PASSED [ 11%]
+task-queue/tests/test_dlq.py::test_dlq_replay_mechanism PASSED           [ 22%]
+task-queue/tests/test_task_queue.py::test_successful_job_execution PASSED [ 33%]
+task-queue/tests/test_task_queue.py::test_job_retry_eventual_success PASSED [ 44%]
+task-queue/tests/test_task_queue.py::test_job_retry_exhaustion_transitions_to_failed PASSED [ 55%]
+task-queue/tests/test_task_queue.py::test_multiple_workers_concurrency PASSED [ 66%]
+task-queue/tests/test_task_queue.py::test_delayed_job_execution PASSED   [ 77%]
+task-queue/tests/test_task_queue.py::test_queue_stats_reporting PASSED   [ 88%]
 task-queue/tests/test_task_queue.py::test_cli_table_formatting PASSED    [100%]
 
-============================== 7 passed in 2.17s ==============================
+============================== 9 passed in 2.64s ==============================
 ```
 
 ---
